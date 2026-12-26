@@ -1,0 +1,8 @@
+<resources>
+    <string name="ble_off">Bluetooth is disabled</string>
+    <string name="ble_no_watch">No CMF Watch found</string>
+    <string name="ble_missing">Required FMC GATT characteristics are missing</string>
+    <string name="ble_dropped">BLE connection dropped</string>
+    <string name="ble_not_taken">Android did not start the GATT operation</string>
+    <string name="ble_gatt_error">GATT error %1$d</string>
+</resources>
