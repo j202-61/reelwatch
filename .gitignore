@@ -1,0 +1,24 @@
+# Rust
+/target/
+**/target/
+Cargo.lock
+
+# Android / Gradle
+.gradle/
+**/.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Generated firmware / packages
+*.wp2app
+*.wp3app
+*.bin
+*.elf
+*.map
