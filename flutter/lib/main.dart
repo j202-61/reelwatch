@@ -111,7 +111,15 @@ class _BenchPageState extends State<BenchPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('ReelWatch'),
-        subtitle: const Text('Companion · BLE benchmark'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Center(
+              child: Text('BLE BENCH',
+                  style: Theme.of(context).textTheme.labelSmall),
+            ),
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
