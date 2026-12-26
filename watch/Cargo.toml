@@ -1,0 +1,17 @@
+[package]
+name = "reelwatch"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+cmf-wp2-app = { path = "../../cmf-wp2-app" }
+
+[lib]
+name = "reelwatch_protocol"
+path = "src/protocol.rs"
+
+[[bin]]
+name = "reelwatch"
+test = false
+bench = false
