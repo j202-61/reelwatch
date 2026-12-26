@@ -1,45 +1,49 @@
 # BLE benchmark mode
 
-Status: **first Android implementation committed** in `android/`. The current milestone measures phone → watch useful payload goodput over the FMC K app channel. RTT echo, watch → phone, sustained mode and the RGB565 image path remain follow-up work.
+Status: **phone-side synthetic upload benchmark implemented; watch-side image receiver source added, not yet built or hardware-validated.** The current Android app measures phone → watch useful payload goodput over the FMC K app channel. RTT echo, watch → phone, sustained mode and the integrated RGB565 image path remain follow-up work.
 
-## Current implementation
+## Android implementation
 
-The Android debug app is a small native Kotlin activity. It:
-
+The native Kotlin activity:
 - requests Android 12+ Bluetooth scan/connect permissions;
 - connects as a second GATT client to the CMF Watch already paired/connected through Nothing X;
-- negotiates MTU 247 and discovers the FMC command and shell characteristics;
-- reads the FMC channel secret in memory and opens channel K;
+- negotiates MTU 247 and discovers FMC characteristics;
+- opens channel K;
 - sends synthetic app messages of 20, 64 and 120 bytes, for 5 seconds per size;
 - waits for each FMC acknowledgement before sending the next message;
 - reports application payload KiB/s, Mbit/s, message count and bytes accepted.
 
-The current watch app drains its inbox and increments its received-message counter. No benchmark-specific watch response is required for upload goodput because the FMC send acknowledgement is used as the completion signal.
+This measures host-side accepted application payload. It does not prove that the watch app parsed or rendered the data.
 
-## Running
+## Watch receiver source
 
-See [android/README.md](../android/README.md). Keep Nothing X connected, launch ReelWatch on the watch, then connect and run the test in ReelWatch BLE Bench on the phone.
+`watch/` now contains a Rust receiver based on FMC's public `bitmap-stream` example:
+- receives and drains FMC `MESSAGE` inbox events;
+- parses the temporary `B5 01 / B5 02 / B5 03` RGB565 stream;
+- draws chunks progressively with `Api::pixels`, without allocating a full image buffer;
+- handles pause/resume by discarding an interrupted frame.
 
-## What the numbers mean
+The crate must be copied into the FMC SDK workspace as described in [watch/README.md](../watch/README.md). It has **not yet been compiled or run**.
 
-This is **application goodput**, not raw BLE PHY bitrate. It includes encryption/framing, GATT write pacing, FMC request/acknowledgement latency and the watch app's inbox processing. The app payload is counted; transport headers and acknowledgements are not.
+## Protocol and limits
 
-Requests are intentionally serialized. FMC replies do not carry a link-level request ID, so concurrent outstanding requests could be mis-associated. Multiple logical sessions would still share the same physical BLE link and are not expected to multiply radio bandwidth.
-
-The FMC app-message envelope is limited to 128 bytes. The benchmark uses at most 120 bytes of user payload so it remains within that limit after the FMC app-slot byte is added.
+- FMC app messages are at most 128 bytes.
+- RGB565 stream: START = `B5 01` + width/height u16 LE; DATA = `B5 02` + byte offset u32 LE + pixel bytes; DONE = `B5 03`.
+- DATA carries at most 120 image bytes (60 RGB565 pixels).
+- Requests remain serialized; FMC has no link-level request IDs.
+- The current Android benchmark uses synthetic payloads and does not yet send this image protocol.
 
 ## Known limitations
 
-- The Android second-GATT-client approach is documented upstream by FMC but has not yet been validated by FMC on a physical watch. Hardware testing is required.
-- The current test measures only phone → watch.
-- No RTT echo, sustained 10–60 second mode, JSON export, or image START/DATA/DONE benchmark yet.
-- A successful host-side send acknowledgement means the watch accepted the app message; it is not proof of a rendered image.
-- Emulator measurements must never be presented as physical-watch results.
+- Android second-GATT-client behavior remains unvalidated on the physical CMF Watch 3 Pro.
+- Exact package compatibility with the reported App Loader `79eedde4` and Stub `32` has not been verified.
+- No RTT echo, watch → phone benchmark, sustained mode, JSON export, video decoder, audio or playback controls.
+- A host-side FMC acknowledgement means the message was accepted by the channel, not that the watch displayed a frame.
+- No physical-watch measurements are claimed.
 
 ## Next milestones
 
-1. Validate connection and upload goodput on the physical CMF Watch 3 Pro.
-2. Add watch → phone echo/RTT if the app protocol supports a safe reply path.
-3. Add a sustained test and exportable report.
-4. Add the real RGB565 image-transfer path and separate conversion time from transfer time.
-5. Compare sequential FMC sessions only if there is a concrete reason; do not assume parallel channels improve throughput.
+1. Build the watch crate against a pinned FMC SDK checkout and run its host protocol tests / emulator test.
+2. Confirm WP3 package compatibility before any physical install.
+3. Connect the Android app to the image START/DATA/DONE sender.
+4. Measure frame transfer latency on the physical watch before attempting playback.
