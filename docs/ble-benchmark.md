@@ -1,72 +1,45 @@
 # BLE benchmark mode
 
-Status: product/engineering specification. The Android companion app does not exist yet; this document defines the first diagnostic screen before implementation.
+Status: **first Android implementation committed** in `android/`. The current milestone measures phone → watch useful payload goodput over the FMC K app channel. RTT echo, watch → phone, sustained mode and the RGB565 image path remain follow-up work.
 
-## Goal
+## Current implementation
 
-Measure the real phone-to-watch application-channel performance on the user's CMF Watch 3 Pro, independently from video decoding. Results must come from the physical watch, not emulator estimates.
+The Android debug app is a small native Kotlin activity. It:
 
-## Screen
+- requests Android 12+ Bluetooth scan/connect permissions;
+- connects as a second GATT client to the CMF Watch already paired/connected through Nothing X;
+- negotiates MTU 247 and discovers the FMC command and shell characteristics;
+- reads the FMC channel secret in memory and opens channel K;
+- sends synthetic app messages of 20, 64 and 120 bytes, for 5 seconds per size;
+- waits for each FMC acknowledgement before sending the next message;
+- reports application payload KiB/s, Mbit/s, message count and bytes accepted.
 
-Add a **Diagnostics → BLE benchmark** screen to the Android companion.
+The current watch app drains its inbox and increments its received-message counter. No benchmark-specific watch response is required for upload goodput because the FMC send acknowledgement is used as the completion signal.
 
-Show connection state and watch/app identity, then provide:
-- **Quick test** (default): short upload, download/echo, and RTT measurements.
-- **Sustained test**: configurable 10–60 second transfer to expose stalls and throughput degradation.
-- **Image test**: send a deterministic RGB565 test pattern through the actual bitmap-stream path and measure time to completion.
+## Running
 
-Display live elapsed time, bytes/messages transferred, progress, current throughput, and a Stop control. At completion show:
-- phone → watch useful payload throughput (KiB/s)
-- watch → phone useful payload throughput (KiB/s), where supported
-- median, p95 and maximum RTT
-- message count, payload size, failures/timeouts and reconnects
-- image dimensions, byte count and end-to-end transfer time for image test
-- test duration and protocol/session configuration
+See [android/README.md](../android/README.md). Keep Nothing X connected, launch ReelWatch on the watch, then connect and run the test in ReelWatch BLE Bench on the phone.
 
-Allow copying/exporting a plain-text or JSON report, with timestamp, app version, watch firmware, loader/stub versions when available, and test parameters. Never include pairing secrets, channel keys, or personal content.
+## What the numbers mean
 
-## Test design
+This is **application goodput**, not raw BLE PHY bitrate. It includes encryption/framing, GATT write pacing, FMC request/acknowledgement latency and the watch app's inbox processing. The app payload is counted; transport headers and acknowledgements are not.
 
-### 1. Upload goodput
+Requests are intentionally serialized. FMC replies do not carry a link-level request ID, so concurrent outstanding requests could be mis-associated. Multiple logical sessions would still share the same physical BLE link and are not expected to multiply radio bandwidth.
 
-Send deterministic, non-sensitive payloads from Android to the watch app. Use sequence numbers and a bounded test buffer; the watch counts received bytes/messages and reports periodic progress plus a final summary. Measure useful application payload, not BLE PHY bitrate.
+The FMC app-message envelope is limited to 128 bytes. The benchmark uses at most 120 bytes of user payload so it remains within that limit after the FMC app-slot byte is added.
 
-The current FMC app-message envelope is limited to 128 bytes. With the bitmap DATA header, the current RGB565 stream carries at most 120 image bytes (60 pixels) per DATA message. Keep this as the baseline, but make payload size a protocol capability rather than a hard-coded assumption if a future transport supports larger frames.
+## Known limitations
 
-### 2. Round-trip latency
+- The Android second-GATT-client approach is documented upstream by FMC but has not yet been validated by FMC on a physical watch. Hardware testing is required.
+- The current test measures only phone → watch.
+- No RTT echo, sustained 10–60 second mode, JSON export, or image START/DATA/DONE benchmark yet.
+- A successful host-side send acknowledgement means the watch accepted the app message; it is not proof of a rendered image.
+- Emulator measurements must never be presented as physical-watch results.
 
-Send a small numbered ping and have the watch app echo it. Record per-sample RTT using a monotonic clock. Report median and p95, not only an average. Serialize requests: FMC replies do not carry a link-level request ID, so concurrent outstanding requests can be mis-associated.
+## Next milestones
 
-### 3. Download direction
-
-Measure watch → Android separately only if the watch app can generate and send a controlled payload using a supported FMC path. If not implemented, mark it **unsupported**, not zero.
-
-### 4. Sustained transfer
-
-Run a bounded 10–60 second upload, with progress reports at intervals. Detect stalls and timeouts. Stop cleanly on user request, disconnect, or app backgrounding. Do not run indefinitely or flood the watch inbox.
-
-### 5. Real image path
-
-Generate a fixed test pattern on Android, convert it to RGB565, then send it using START / DATA / DONE. Record transfer time separately from image conversion time. Confirm DONE/display acknowledgement if the protocol exposes one; otherwise label the result as host-side send completion rather than confirmed display completion.
-
-## Session/channel experiments
-
-Offer a controlled comparison between:
-- one FMC session;
-- multiple logical sessions, tested sequentially;
-- any future supported transport mode.
-
-Do not claim multiple sessions create parallel BLE bandwidth. They share the same physical BLE link. Keep requests serialized unless the protocol provides correlation IDs and the receiver implementation proves safe concurrency.
-
-## Reliability and safety
-
-- Run only while the user is on the diagnostics screen and the watch is connected.
-- Use synthetic payloads; never upload Reels, photos, or other personal media for benchmarking.
-- Bound bytes, duration, queue depth and retries.
-- Stop on disconnect and clean up the temporary benchmark state.
-- Keep diagnostic logging opt-in and redact keys/secrets.
-- Clearly label emulator results separately from hardware results.
-
-## First implementation milestone
-
-Implement Quick test with upload goodput and RTT echo over the existing FMC channel, plus a report screen. Add sustained and image tests after the basic protocol is validated on the actual Watch 3 Pro.
+1. Validate connection and upload goodput on the physical CMF Watch 3 Pro.
+2. Add watch → phone echo/RTT if the app protocol supports a safe reply path.
+3. Add a sustained test and exportable report.
+4. Add the real RGB565 image-transfer path and separate conversion time from transfer time.
+5. Compare sequential FMC sessions only if there is a concrete reason; do not assume parallel channels improve throughput.
