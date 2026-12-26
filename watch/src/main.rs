@@ -44,30 +44,13 @@ fn draw(api: &Api, received: u32, connected: bool) {
 }
 
 fn count_label(value: u32, buf: &mut [u8; 10]) -> &str {
-    buf[..9].copy_from_slice(b"messages ");
-    let mut n = value;
-    let mut start = 9;
-    if n == 0 {
-        buf[9] = b'0';
-        start = 9;
-    } else {
-        let mut end = 10;
-        while n > 0 && end > 9 {
-            end -= 1;
-            buf[end] = b'0' + (n % 10) as u8;
-            n /= 10;
-        }
-        start = end;
+    buf[..5].copy_from_slice(b"msgs ");
+    let n = value.min(99_999);
+    let digits = if n >= 10_000 { 5 } else if n >= 1_000 { 4 } else if n >= 100 { 3 } else if n >= 10 { 2 } else { 1 };
+    for i in 0..digits {
+        buf[4 + digits - i] = b'0' + (n / 10u32.pow(i as u32) % 10) as u8;
     }
-    // Keep the label bounded even if the counter grows for a long session.
-    let prefix = b"messages ";
-    let digits = &buf[start..];
-    let mut out = [0u8; 10];
-    let _ = prefix;
-    let _ = digits;
-    // The display only needs a compact, stable status label.
-    let _ = out;
-    core::str::from_utf8(&buf[..10]).unwrap_or("messages ?")
+    core::str::from_utf8(&buf[..5 + digits]).unwrap_or("msgs ?")
 }
 
 fn main(api: &'static Api) -> i32 {
