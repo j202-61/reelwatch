@@ -95,13 +95,22 @@ At the documented default pacing of 10 ms plus a BLE round trip per message, 64�
 
 The first performance target should be a reliable still frame, followed by measurements at 64×64 and 96×96. Only then should we test frame pacing, changed-region updates or a more efficient encoding.
 
+## Watch app implementation update
+
+The ReelWatch repository now contains a watch-side Rust crate template under `watch/`:
+- `watch/Cargo.toml` matches the FMC SDK example-crate layout;
+- `watch/src/protocol.rs` parses the temporary `B5 01 / B5 02 / B5 03` stream and splits chunks into framebuffer row spans;
+- `watch/src/main.rs` drains FMC `MESSAGE` events and progressively draws RGB565 chunks with `Api::pixels`, without a full-frame allocation;
+- `watch/README.md` documents copying the crate into `sdk/examples/reelwatch` and building with `scripts/build-app`.
+
+This is source implementation only. It has not yet been compiled against an FMC SDK checkout, run in the emulator, or installed on the physical watch. The Android app still sends synthetic benchmark messages rather than the image protocol.
+
 ## Next implementation steps
 
-1. Pin a specific FMC SDK commit and verify the WP3 package header/model selection and build path against the installed loader/stub.
-2. Create the smallest launchable ReelWatch Rust app using the FMC app API.
-3. Reuse the FMC bitmap-stream receiver for a still RGB565 frame.
-4. Extract or adapt the FMC Kotlin WireKit transport without changing its wire format.
-5. Build an Android debug companion that accepts a local video or Android Share input and sends one decoded frame.
-6. Measure real-watch latency and reliability before attempting playback.
+1. Pin a specific FMC SDK commit and build the watch crate in that SDK workspace; run protocol tests and emulator validation.
+2. Verify WP3 package header/model selection and compatibility with the installed loader/stub before any physical installation.
+3. Connect the Android app to the image START/DATA/DONE sender.
+4. Build an Android debug companion that accepts a local video or Android Share input and sends one decoded frame.
+5. Measure real-watch latency and reliability before attempting playback.
 
 No firmware update, loader installation or app installation should be performed on the physical watch without the owner's explicit approval.
