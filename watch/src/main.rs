@@ -25,7 +25,6 @@ fn status(api: &Api, text: &str, colour: u16) {
 
 fn main(api: &'static Api) -> i32 {
     let mut image: Option<(u16, u16)> = None;
-    let mut completed = false;
     status(api, "ReelWatch", 0xFFFF);
 
     loop {
@@ -61,7 +60,6 @@ fn main(api: &'static Api) -> i32 {
                                 continue;
                             }
                             image = Some((width, height));
-                            completed = false;
                             api.rect(0, 0, api.width, api.height, 0x0000);
                             api.text(centre(api, "receiving"), api.height as i16 - 48, "receiving", 0x07FF);
                             api.show();
@@ -92,7 +90,6 @@ fn main(api: &'static Api) -> i32 {
                         }
                         Some(StreamMessage::Done) => {
                             let Some((_, height)) = image else { continue };
-                            completed = true;
                             // Place the label below the image only if it remains inside the round display.
                             let bottom = (api.height - height) / 2 + height;
                             if bottom <= api.height.saturating_sub(40) {
@@ -103,8 +100,6 @@ fn main(api: &'static Api) -> i32 {
                         None => {}
                     }
                 }
-                // Keep the variable meaningful for future status/controls without changing the frame.
-                let _ = completed;
             }
             _ => {}
         }
