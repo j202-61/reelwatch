@@ -5,12 +5,11 @@ import android.app.Activity
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.Gravity
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.activity.ComponentActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +20,7 @@ import kotlinx.coroutines.withContext
 import tools.fmc.companion.wire.KSession
 import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var link: BleLink? = null
     private var session: KSession? = null
@@ -34,7 +33,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         buildUi()
     }
 
@@ -43,10 +42,10 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 28, 24, 24)
         }
-        val title = TextView(this).apply {
+        root.addView(TextView(this).apply {
             text = "ReelWatch · BLE benchmark"
             textSize = 24f
-        }
+        })
         status = TextView(this).apply {
             text = "Non connecté"
             textSize = 16f
@@ -71,7 +70,6 @@ class MainActivity : ComponentActivity() {
             textSize = 14f
             setPadding(0, 20, 0, 0)
         }
-        root.addView(title)
         root.addView(status)
         root.addView(connectButton)
         root.addView(benchmarkButton)
@@ -81,11 +79,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requiredPermissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-        else emptyArray()
+        if (Build.VERSION.SDK_INT >= 31) arrayOf(
+            Manifest.permission.BLUETOOTH_SCAN,
+            Manifest.permission.BLUETOOTH_CONNECT
+        ) else emptyArray()
 
     private fun connectOrRequestPermission() {
-        val missing = requiredPermissions().filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        val missing = requiredPermissions().filter {
+            checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
         if (missing.isNotEmpty()) {
             requestPermissions(missing.toTypedArray(), REQUEST_BLUETOOTH)
             return
@@ -93,7 +95,11 @@ class MainActivity : ComponentActivity() {
         connect()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_BLUETOOTH && requiredPermissions().all {
                 checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -138,22 +144,28 @@ class MainActivity : ComponentActivity() {
             val report = StringBuilder()
             try {
                 for (size in listOf(20, 64, 120)) {
-                    val payload = ByteArray(size) { i -> ((i * 31 + size) and 0xFF).toByte() }
-                    var sent = 0L
-                    var messages = 0
-                    val start = SystemClock.elapsedRealtimeNanos()
-                    val deadline = start + 5_000_000_000L
-                    while (SystemClock.elapsedRealtimeNanos() < deadline) {
-                        withContext(Dispatchers.IO) { activeSession.send(payload) }
-                        sent += size
-                        messages++
+                    val metrics = withContext(Dispatchers.IO) {
+                        val payload = ByteArray(size) { i -> ((i * 31 + size) and 0xFF).toByte() }
+                        var sent = 0L
+                        var messages = 0
+                        val start = SystemClock.elapsedRealtimeNanos()
+                        val deadline = start + 5_000_000_000L
+                        while (SystemClock.elapsedRealtimeNanos() < deadline) {
+                            activeSession.send(payload)
+                            sent += size
+                            messages++
+                        }
+                        val elapsed = (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000_000.0
+                        Triple(sent, messages, elapsed)
                     }
-                    val elapsed = (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000_000.0
+                    val (sent, messages, elapsed) = metrics
                     val kib = sent / 1024.0 / elapsed
                     val mbps = sent * 8.0 / 1_000_000.0 / elapsed
-                    report.append(String.format(Locale.US,
+                    report.append(String.format(
+                        Locale.US,
                         "%d octets/message : %.2f KiB/s · %.3f Mbit/s\n%d messages · %d octets utiles · %.2f s\n\n",
-                        size, kib, mbps, messages, sent, elapsed))
+                        size, kib, mbps, messages, sent, elapsed
+                    ))
                     results.text = report.toString()
                 }
                 status.text = "Benchmark terminé"
