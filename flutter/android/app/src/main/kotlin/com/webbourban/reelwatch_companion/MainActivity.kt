@@ -1,0 +1,231 @@
+package com.webbourban.reelwatch_companion
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import tools.fmc.companion.BleLink
+import tools.fmc.companion.wire.KSession
+import java.util.Locale
+
+class MainActivity : FlutterActivity() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var bleLink: BleLink? = null
+    private var session: KSession? = null
+    private var benchmarkJob: Job? = null
+    private var pendingConnectResult: MethodChannel.Result? = null
+    private var eventSink: EventChannel.EventSink? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
+            .setMethodCallHandler(::handleMethodCall)
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    eventSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    eventSink = null
+                }
+            })
+    }
+
+    private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "connect" -> connectOrRequestPermission(result)
+            "benchmark" -> runBenchmark(result)
+            "stop" -> {
+                benchmarkJob?.cancel()
+                result.success(null)
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun requiredPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+
+    private fun hasBluetoothPermissions(): Boolean =
+        requiredPermissions().all {
+            checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+        }
+
+    private fun connectOrRequestPermission(result: MethodChannel.Result) {
+        if (session != null) {
+            result.success(mapOf(
+                "device" to (bleLink?.watchName ?: "CMF Watch"),
+                "mtu" to (bleLink?.negotiatedMtu ?: 23)
+            ))
+            return
+        }
+        if (pendingConnectResult != null) {
+            result.error("CONNECTING", "Une connexion est déjà en cours.", null)
+            return
+        }
+        if (!hasBluetoothPermissions()) {
+            pendingConnectResult = result
+            requestPermissions(requiredPermissions(), REQUEST_BLUETOOTH)
+            return
+        }
+        connect(result)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_BLUETOOTH) return
+
+        val result = pendingConnectResult
+        pendingConnectResult = null
+        if (result == null) return
+
+        if (hasBluetoothPermissions()) {
+            connect(result)
+        } else {
+            result.error(
+                "PERMISSION_DENIED",
+                "Les permissions Bluetooth sont nécessaires pour joindre la montre.",
+                null
+            )
+        }
+    }
+
+    private fun connect(result: MethodChannel.Result) {
+        emitStatus("Connexion BLE à la CMF Watch…")
+        scope.launch {
+            var candidate: BleLink? = null
+            try {
+                val opened = withContext(Dispatchers.IO) {
+                    candidate = BleLink(applicationContext)
+                    candidate!!.connect(scan = true)
+                    try {
+                        KSession.open(candidate!!)
+                    } catch (error: Exception) {
+                        candidate?.disconnect()
+                        throw error
+                    }
+                }
+                bleLink = candidate
+                session = opened.first
+                val deviceName = candidate?.watchName ?: "CMF Watch"
+                emitStatus("Canal FMC K connecté · $deviceName")
+                result.success(mapOf(
+                    "device" to deviceName,
+                    "mtu" to (candidate?.negotiatedMtu ?: 23)
+                ))
+            } catch (error: Exception) {
+                candidate?.disconnect()
+                val message = error.message ?: error.javaClass.simpleName
+                emitStatus("Échec de connexion : $message")
+                result.error("BLE_CONNECT_FAILED", message, null)
+            }
+        }
+    }
+
+    private fun runBenchmark(result: MethodChannel.Result) {
+        val activeSession = session
+        if (activeSession == null) {
+            result.error("NOT_CONNECTED", "Connecte d'abord la CMF Watch.", null)
+            return
+        }
+        if (benchmarkJob?.isActive == true) {
+            result.error("BENCHMARK_RUNNING", "Un benchmark est déjà en cours.", null)
+            return
+        }
+
+        emitStatus("Benchmark BLE en cours…")
+        benchmarkJob = scope.launch {
+            try {
+                val measurements = mutableListOf<Map<String, Any>>()
+                for (size in listOf(20, 64, 120)) {
+                    emitStatus("Mesure du débit · messages de $size octets…")
+                    val metric = withContext(Dispatchers.IO) {
+                        val payload = ByteArray(size) { index ->
+                            ((index * 31 + size) and 0xFF).toByte()
+                        }
+                        var bytesSent = 0L
+                        var messages = 0
+                        val start = SystemClock.elapsedRealtimeNanos()
+                        val deadline = start + TEST_DURATION_NS
+                        while (SystemClock.elapsedRealtimeNanos() < deadline) {
+                            activeSession.send(payload)
+                            bytesSent += size
+                            messages++
+                        }
+                        val seconds =
+                            (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000_000.0
+                        val kibPerSecond = bytesSent / 1024.0 / seconds
+                        val megabitsPerSecond = bytesSent * 8.0 / 1_000_000.0 / seconds
+                        mapOf(
+                            "size" to size,
+                            "messages" to messages,
+                            "bytes" to bytesSent,
+                            "seconds" to seconds,
+                            "kib_s" to kibPerSecond,
+                            "mbit_s" to megabitsPerSecond
+                        )
+                    }
+                    measurements += metric
+                }
+                emitStatus("Benchmark terminé")
+                result.success(measurements)
+            } catch (cancelled: CancellationException) {
+                emitStatus("Benchmark arrêté")
+                result.error("BENCHMARK_CANCELLED", "Benchmark arrêté.", null)
+                throw cancelled
+            } catch (error: Exception) {
+                val message = error.message ?: error.javaClass.simpleName
+                emitStatus("Benchmark interrompu : $message")
+                result.error("BENCHMARK_FAILED", message, null)
+            } finally {
+                benchmarkJob = null
+            }
+        }
+    }
+
+    private fun emitStatus(status: String) {
+        eventSink?.success(mapOf("status" to status))
+    }
+
+    override fun onDestroy() {
+        benchmarkJob?.cancel()
+        bleLink?.disconnect()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val METHOD_CHANNEL = "reelwatch/ble"
+        private const val EVENT_CHANNEL = "reelwatch/ble/events"
+        private const val REQUEST_BLUETOOTH = 410
+        private const val TEST_DURATION_NS = 5_000_000_000L
+    }
+}
