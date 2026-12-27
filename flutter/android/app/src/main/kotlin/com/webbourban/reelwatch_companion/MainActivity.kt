@@ -19,8 +19,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tools.fmc.companion.BleLink
 import tools.fmc.companion.wire.KSession
-import java.util.Locale
-
 class MainActivity : FlutterActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var bleLink: BleLink? = null
