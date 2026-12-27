@@ -1,44 +1,57 @@
 # ReelWatch Companion (Flutter)
 
-Interface Flutter du compagnon ReelWatch. Le projet Android natif historique reste
-dans `../android/` pendant la migration.
+Interface Flutter du compagnon ReelWatch. La plateforme Android héberge le transport FMC natif en Kotlin.
 
 ## Prérequis Linux
 
-- Flutter stable (avec la cible Android activée)
+- Flutter stable avec la cible Android
 - JDK 17
 - Android SDK command-line tools + platform-tools
 - Un téléphone Android 12 ou supérieur
-
-Vérifier l'environnement :
-
-```bash
-flutter doctor -v
-flutter --version
-java -version
-```
+- La montre CMF Watch 3 Pro appairée dans Nothing X
 
 ## Générer la plateforme Android
 
-Depuis ce dossier :
+Si le dossier `android/` n'existe pas encore :
 
 ```bash
 flutter create --platforms=android --org com.webbourban .
-flutter pub get
-flutter run
 ```
 
-Cette première étape valide le shell Flutter. L'écran utilise un MethodChannel
-(`reelwatch/ble`) et un EventChannel (`reelwatch/ble/events`) pour parler au
-transport BLE Android natif. Le pont Kotlin FMC est la prochaine étape de la
-migration ; les appels natifs ne sont donc pas encore disponibles dans ce
-scaffold.
+Puis :
 
-## Architecture cible
+```bash
+flutter pub get
+flutter build apk --debug
+```
 
-- Flutter/Dart : interface, état, résultats et prévisualisation.
+APK : `build/app/outputs/flutter-apk/app-debug.apk`.
+
+## Transport natif FMC
+
+Le pont Kotlin est branché aux canaux Flutter suivants :
+
+- MethodChannel : `reelwatch/ble` — `connect`, `benchmark`, `stop`.
+- EventChannel : `reelwatch/ble/events` — états de connexion et de benchmark.
+- BLE GATT + canal FMC K : découverte de la montre, notifications, chiffrement et accusés de réception.
+- Benchmark : messages applicatifs de 20, 64 et 120 octets, cinq secondes par taille.
+
+Le benchmark mesure le débit utile téléphone → application montre, ACK FMC compris. Il ne mesure pas encore le flux vidéo ni le débit inverse.
+
+## Test sur matériel
+
+1. Installer et lancer ReelWatch sur la CMF Watch 3 Pro.
+2. Laisser la montre appairée dans Nothing X.
+3. Installer l'APK compagnon sur le CMF Phone 1.
+4. Ouvrir ReelWatch Companion et autoriser les permissions Bluetooth.
+5. Appuyer sur **Connecter la CMF Watch**, puis lancer **Mesurer le débit BLE**.
+
+Le transport est porté depuis l'implémentation FMC communautaire et reste à valider sur le matériel réel. Une connexion réussie et des mesures cohérentes sont donc encore à confirmer.
+
+## Architecture
+
+- Flutter/Dart : interface et affichage des mesures.
 - Kotlin Android : BLE GATT, canal FMC K, chiffrement et ACK.
 - Watch : récepteur Rust ReelWatch et protocole RGB565.
 
-Le transport Kotlin existant est conservé dans `../android/` comme référence
-pendant son intégration au plugin Android Flutter.
+Les sources Kotlin historiques restent dans `../android/` comme référence. Voir `NOTICE.md` pour l'attribution du code FMC adapté.
