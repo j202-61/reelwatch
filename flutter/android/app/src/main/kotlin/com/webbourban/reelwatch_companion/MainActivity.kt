@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -133,7 +134,8 @@ class MainActivity : FlutterActivity() {
                         emitStatus("GATT prêt · MTU ${candidate!!.negotiatedMtu} · ouverture du shell FMC…")
                         KSession.open(candidate!!)
                     } catch (error: Exception) {
-                        candidate?.disconnect()
+                        Log.e("ReelWatch", "BLE connect failed inside IO block", error)
+                        withContext(Dispatchers.Main.immediate) { candidate?.disconnect() }
                         throw error
                     }
                 }
@@ -147,6 +149,7 @@ class MainActivity : FlutterActivity() {
                     "mtu" to (candidate?.negotiatedMtu ?: 23)
                 ))
             } catch (error: Exception) {
+                Log.e("ReelWatch", "BLE connect failed", error)
                 candidate?.disconnect()
                 val message = error.message ?: error.javaClass.simpleName
                 emitStatus("ERREUR ${error.javaClass.simpleName} : $message")
