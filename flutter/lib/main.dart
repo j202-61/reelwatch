@@ -57,6 +57,40 @@ class _BenchPageState extends State<BenchPage> {
     });
   }
 
+  void _logResults(String label, List<Map<String, dynamic>> rows) {
+    final timestamp = DateTime.now().toIso8601String().substring(11, 23);
+    setState(() {
+      _logs.add('[$timestamp] $label · ${rows.length} mesure(s)');
+      for (final row in rows) {
+        final parts = <String>[];
+        if (row.containsKey('window')) parts.add('fenêtre=${row['window']}');
+        if (row.containsKey('requested_mtu')) {
+          parts.add('MTU demandé=${row['requested_mtu']}');
+          parts.add('MTU négocié=${row['mtu'] ?? "—"}');
+        }
+        if (row.containsKey('size')) parts.add('taille=${row['size']} octets');
+        if (row.containsKey('messages')) parts.add('messages=${row['messages']}');
+        if (row.containsKey('bytes')) parts.add('volume=${row['bytes']} octets');
+        if (row.containsKey('seconds')) {
+          final seconds = (row['seconds'] as num).toStringAsFixed(3);
+          parts.add('durée=${seconds}s');
+        }
+        if (row.containsKey('kib_s')) {
+          parts.add('débit=${(row['kib_s'] as num).toStringAsFixed(2)} KiB/s');
+        }
+        if (row.containsKey('mbit_s')) {
+          parts.add('${(row['mbit_s'] as num).toStringAsFixed(3)} Mbit/s');
+        }
+        if (row.containsKey('retries')) parts.add('reprises FULL=${row['retries']}');
+        if (row.containsKey('error')) parts.add('ERREUR=${row['error']}');
+        _logs.add('[$timestamp]   • ${parts.join(' · ')}');
+      }
+      if (_logs.length > 250) {
+        _logs.removeRange(0, _logs.length - 250);
+      }
+    });
+  }
+
   Future<void> _copyLogs() async {
     final text = _logs.isEmpty ? 'Aucun log.' : _logs.join('\n');
     await Clipboard.setData(ClipboardData(text: text));
@@ -101,13 +135,15 @@ class _BenchPageState extends State<BenchPage> {
     });
     try {
       final raw = await _methods.invokeListMethod<dynamic>('benchmark');
+      final rows = (raw ?? [])
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
       setState(() {
-        _results = (raw ?? [])
-            .whereType<Map>()
-            .map((row) => Map<String, dynamic>.from(row))
-            .toList();
+        _results = rows;
         _status = 'Benchmark terminé';
       });
+      _logResults('Résultats benchmark BLE', rows);
     } on PlatformException catch (e) {
       setState(() {
         _error = e.message ?? e.code;
@@ -127,13 +163,15 @@ class _BenchPageState extends State<BenchPage> {
     });
     try {
       final raw = await _methods.invokeListMethod<dynamic>('benchmarkMtu');
+      final rows = (raw ?? [])
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
       setState(() {
-        _results = (raw ?? [])
-            .whereType<Map>()
-            .map((row) => Map<String, dynamic>.from(row))
-            .toList();
+        _results = rows;
         _status = 'Test MTU terminé';
       });
+      _logResults('Résultats test MTU', rows);
     } on PlatformException catch (e) {
       setState(() {
         _error = e.message ?? e.code;
@@ -154,13 +192,15 @@ class _BenchPageState extends State<BenchPage> {
     });
     try {
       final raw = await _methods.invokeListMethod<dynamic>('benchmarkPipeline');
+      final rows = (raw ?? [])
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
       setState(() {
-        _results = (raw ?? [])
-            .whereType<Map>()
-            .map((row) => Map<String, dynamic>.from(row))
-            .toList();
+        _results = rows;
         _status = 'Benchmark pipeline terminé';
       });
+      _logResults('Résultats benchmark pipeline FMC', rows);
     } on PlatformException catch (e) {
       setState(() {
         _error = e.message ?? e.code;
