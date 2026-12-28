@@ -38,18 +38,36 @@ class _BenchPageState extends State<BenchPage> {
   bool _running = false;
   List<Map<String, dynamic>> _results = const [];
   String? _error;
+  final List<String> _logs = [];
 
   @override
   void initState() {
     super.initState();
     _events.receiveBroadcastStream().listen((event) {
       if (!mounted || event is! Map) return;
+      final message = event['status']?.toString() ?? '';
+      if (message.isEmpty) return;
       setState(() {
-        _status = event['status']?.toString() ?? _status;
+        _status = message;
+        _logs.add('[${DateTime.now().toIso8601String().substring(11, 23)}] $message');
+        if (_logs.length > 250) _logs.removeAt(0);
       });
     }, onError: (Object error) {
       if (mounted) setState(() => _error = error.toString());
     });
+  }
+
+  Future<void> _copyLogs() async {
+    final text = _logs.isEmpty ? 'Aucun log.' : _logs.join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Logs copiés dans le presse-papiers')),
+    );
+  }
+
+  Future<void> _clearLogs() async {
+    setState(_logs.clear);
   }
 
   Future<void> _connect() async {
@@ -246,6 +264,44 @@ class _BenchPageState extends State<BenchPage> {
               ),
             ),
           ],
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              Expanded(
+                child: Text('Journal de diagnostic',
+                    style: Theme.of(context).textTheme.titleLarge),
+              ),
+              IconButton(
+                tooltip: 'Copier les logs',
+                onPressed: _logs.isEmpty ? null : _copyLogs,
+                icon: const Icon(Icons.copy),
+              ),
+              IconButton(
+                tooltip: 'Vider les logs',
+                onPressed: _logs.isEmpty ? null : _clearLogs,
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ],
+          ),
+          Container(
+            constraints: const BoxConstraints(maxHeight: 230),
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                _logs.isEmpty ? 'Les événements apparaîtront ici.' : _logs.join('\n'),
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 11,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 24),
           Text('Résultats', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
