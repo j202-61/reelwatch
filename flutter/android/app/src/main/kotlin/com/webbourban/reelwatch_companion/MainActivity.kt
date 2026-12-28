@@ -282,6 +282,9 @@ class MainActivity : FlutterActivity() {
                         emitStatus(
                             "MTU demandé $requested · négocié ${candidate.negotiatedMtu} · test terminé"
                         )
+                    } catch (cancelled: CancellationException) {
+                        candidate.disconnect()
+                        throw cancelled
                     } catch (error: Exception) {
                         candidate.disconnect()
                         measurements += mapOf(
