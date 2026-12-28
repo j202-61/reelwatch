@@ -49,6 +49,8 @@ fn main(api: &'static Api) -> i32 {
             }
             MESSAGE => {
                 let buffer = unsafe { &mut *addr_of_mut!(RX.0) };
+                // Publish once per drained batch, not once per DATA packet.
+                let mut pixels_changed = false;
                 // The FMC inbox is only four messages deep: always drain it fully.
                 while let Some(bytes) = api.recv(buffer) {
                     match parse(bytes) {
@@ -57,12 +59,14 @@ fn main(api: &'static Api) -> i32 {
                             if width > api.width || height > api.height {
                                 image = None;
                                 status(api, "image too large", 0xF800);
+                                pixels_changed = false;
                                 continue;
                             }
                             image = Some((width, height));
                             api.rect(0, 0, api.width, api.height, 0x0000);
                             api.text(centre(api, "receiving"), api.height as i16 - 48, "receiving", 0x07FF);
                             api.show();
+                            pixels_changed = false;
                         }
                         Some(StreamMessage::Data { offset, pixels }) => {
                             let Some((width, height)) = image else { continue };
@@ -86,7 +90,7 @@ fn main(api: &'static Api) -> i32 {
                                     1,
                                 );
                             }
-                            api.show();
+                            pixels_changed = true;
                         }
                         Some(StreamMessage::Done) => {
                             let Some((_, height)) = image else { continue };
@@ -95,10 +99,14 @@ fn main(api: &'static Api) -> i32 {
                             if bottom <= api.height.saturating_sub(40) {
                                 api.text(centre(api, "ready"), api.height as i16 - 32, "ready", 0x07E0);
                                 api.show();
+                                pixels_changed = false;
                             }
                         }
                         None => {}
                     }
+                }
+                if pixels_changed {
+                    api.show();
                 }
             }
             _ => {}
