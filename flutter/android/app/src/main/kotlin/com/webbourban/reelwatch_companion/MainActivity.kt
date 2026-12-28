@@ -126,7 +126,9 @@ class MainActivity : FlutterActivity() {
                 emitStatus("Recherche de la montre et connexion GATT…")
                 val opened = withContext(Dispatchers.IO) {
                     candidate = BleLink(applicationContext)
-                    candidate!!.connect(scan = true)
+                    withContext(Dispatchers.Main.immediate) {
+                        candidate!!.connect(scan = true)
+                    }
                     try {
                         emitStatus("GATT prêt · MTU ${candidate!!.negotiatedMtu} · ouverture du shell FMC…")
                         KSession.open(candidate!!)
