@@ -126,6 +126,33 @@ class _BenchPageState extends State<BenchPage> {
     }
   }
 
+
+  Future<void> _benchmarkPipeline() async {
+    setState(() {
+      _running = true;
+      _error = null;
+      _results = const [];
+      _status = 'Benchmark du pipeline FMC en cours…';
+    });
+    try {
+      final raw = await _methods.invokeListMethod<dynamic>('benchmarkPipeline');
+      setState(() {
+        _results = (raw ?? [])
+            .whereType<Map>()
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList();
+        _status = 'Benchmark pipeline terminé';
+      });
+    } on PlatformException catch (e) {
+      setState(() {
+        _error = e.message ?? e.code;
+        _status = 'Benchmark pipeline interrompu';
+      });
+    } finally {
+      if (mounted) setState(() => _running = false);
+    }
+  }
+
   Future<void> _stop() async {
     await _methods.invokeMethod<void>('stop');
     setState(() => _status = 'Arrêt demandé…');
@@ -196,6 +223,11 @@ class _BenchPageState extends State<BenchPage> {
             icon: const Icon(Icons.tune),
             label: const Text('Tester plusieurs MTU (≈ 20 s)'),
           ),
+          FilledButton.tonalIcon(
+            onPressed: connected && !_running ? _benchmarkPipeline : null,
+            icon: const Icon(Icons.swap_horiz),
+            label: const Text('Tester le pipeline FMC (≈ 20 s)'),
+          ),
           if (_running) ...[
             const SizedBox(height: 10),
             OutlinedButton.icon(
@@ -224,11 +256,14 @@ class _BenchPageState extends State<BenchPage> {
                   child: ListTile(
                     title: Text(r.containsKey('requested_mtu')
                         ? 'MTU demandé ${r['requested_mtu']} · négocié ${r['mtu'] ?? "—"}'
-                        : '${r['size']} octets / message'),
+                        : r.containsKey('window')
+                            ? 'Pipeline · fenêtre ${r['window']} · ${r['size']} octets'
+                            : '${r['size']} octets / message'),
                     subtitle: Text(
                       '${r['messages']} messages · '
                       '${r['bytes']} octets · '
-                      '${r['seconds']} s',
+                      '${r['seconds']} s'
+                      ${r.containsKey('retries') ? ' · ${r['retries']} reprises FULL' : ''},
                     ),
                     trailing: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
