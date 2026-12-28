@@ -177,18 +177,21 @@ class KSession private constructor(
             }
 
             val deadline = System.currentTimeMillis() + 10_000
-            var retries = 0
+            val statuses = mutableListOf<Int>()
             repeat(count) {
                 val response = nextReply(Cmd.MSG, deadline)
-                val status = if (response.isEmpty()) 0xFF else response.u8(0)
-                when (status) {
-                    Status.OK.code -> Unit
-                    Status.NO_APP.code -> throw WireError.NoApp
-                    Status.FULL.code, Status.PAUSED.code -> {
-                        retries++
-                        sendOneLocked(data)
-                    }
-                    else -> throw WireError.Refused(status)
+                statuses += if (response.isEmpty()) 0xFF else response.u8(0)
+            }
+            if (statuses.any { it == Status.NO_APP.code }) throw WireError.NoApp
+            statuses.firstOrNull {
+                it != Status.OK.code && it != Status.FULL.code && it != Status.PAUSED.code
+            }?.let { throw WireError.Refused(it) }
+
+            var retries = 0
+            statuses.forEach { status ->
+                if (status == Status.FULL.code || status == Status.PAUSED.code) {
+                    retries++
+                    sendOneLocked(data)
                 }
             }
             retries
