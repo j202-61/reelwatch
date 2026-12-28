@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
         when (call.method) {
             "connect" -> connectOrRequestPermission(result)
             "benchmark" -> runBenchmark(result)
+            "benchmarkMtu" -> runMtuBenchmark(result)
             "stop" -> {
                 benchmarkJob?.cancel()
                 result.success(null)
@@ -202,6 +203,104 @@ class MainActivity : FlutterActivity() {
             } catch (error: Exception) {
                 val message = error.message ?: error.javaClass.simpleName
                 emitStatus("Benchmark interrompu : $message")
+                result.error("BENCHMARK_FAILED", message, null)
+            } finally {
+                benchmarkJob = null
+            }
+        }
+    }
+
+
+    private fun runMtuBenchmark(result: MethodChannel.Result) {
+        if (benchmarkJob?.isActive == true) {
+            result.error("BENCHMARK_RUNNING", "Un benchmark est déjà en cours.", null)
+            return
+        }
+        if (!hasBluetoothPermissions()) {
+            result.error("PERMISSION_DENIED", "Les permissions Bluetooth sont nécessaires.", null)
+            return
+        }
+
+        emitStatus("Préparation du test MTU…")
+        benchmarkJob = scope.launch {
+            val measurements = mutableListOf<Map<String, Any>>()
+            var lastWorkingLink: BleLink? = null
+            var lastWorkingSession: KSession? = null
+            try {
+                // Chaque valeur est testée sur une nouvelle connexion GATT.
+                for (requested in listOf(64, 128, 185, 247)) {
+                    bleLink?.disconnect()
+                    bleLink = null
+                    session = null
+                    val candidate = BleLink(applicationContext)
+                    try {
+                        emitStatus("Connexion · MTU demandé $requested…")
+                        val opened = withContext(Dispatchers.IO) {
+                            candidate.connect(scan = true, requestedMtu = requested)
+                            val openedSession = KSession.open(candidate).first
+                            val actualMtu = candidate.negotiatedMtu
+                            val maxPayload = (1..128).lastOrNull { size ->
+                                val encryptedBody = ((size + 5) / 16 + 1) * 16
+                                11 + encryptedBody <= actualMtu - 3
+                            } ?: 0
+                            if (maxPayload == 0) {
+                                throw IllegalStateException(
+                                    "MTU négocié $actualMtu trop petit pour une trame FMC"
+                                )
+                            }
+
+                            val payload = ByteArray(maxPayload) { index ->
+                                ((index * 31 + requested) and 0xFF).toByte()
+                            }
+                            var bytesSent = 0L
+                            var messages = 0
+                            val start = SystemClock.elapsedRealtimeNanos()
+                            val deadline = start + TEST_DURATION_NS
+                            while (SystemClock.elapsedRealtimeNanos() < deadline) {
+                                openedSession.send(payload)
+                                bytesSent += maxPayload
+                                messages++
+                            }
+                            val seconds =
+                                (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000_000.0
+                            mapOf(
+                                "requested_mtu" to requested,
+                                "mtu" to actualMtu,
+                                "size" to maxPayload,
+                                "messages" to messages,
+                                "bytes" to bytesSent,
+                                "seconds" to seconds,
+                                "kib_s" to bytesSent / 1024.0 / seconds,
+                                "mbit_s" to bytesSent * 8.0 / 1_000_000.0 / seconds
+                            ) to openedSession
+                        }
+                        measurements += opened.first
+                        lastWorkingLink = candidate
+                        lastWorkingSession = opened.second
+                        emitStatus(
+                            "MTU demandé $requested · négocié ${candidate.negotiatedMtu} · test terminé"
+                        )
+                    } catch (error: Exception) {
+                        candidate.disconnect()
+                        measurements += mapOf(
+                            "requested_mtu" to requested,
+                            "error" to (error.message ?: error.javaClass.simpleName)
+                        )
+                    }
+                }
+                bleLink = lastWorkingLink
+                session = lastWorkingSession
+                emitStatus("Test MTU terminé")
+                result.success(measurements)
+            } catch (cancelled: CancellationException) {
+                lastWorkingLink?.disconnect()
+                emitStatus("Test MTU arrêté")
+                result.error("BENCHMARK_CANCELLED", "Test MTU arrêté.", null)
+                throw cancelled
+            } catch (error: Exception) {
+                lastWorkingLink?.disconnect()
+                val message = error.message ?: error.javaClass.simpleName
+                emitStatus("Test MTU interrompu : $message")
                 result.error("BENCHMARK_FAILED", message, null)
             } finally {
                 benchmarkJob = null
