@@ -385,7 +385,13 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun emitStatus(status: String) {
-        eventSink?.success(mapOf("status" to status))
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            eventSink?.success(mapOf("status" to status))
+        } else {
+            runOnUiThread {
+                eventSink?.success(mapOf("status" to status))
+            }
+        }
     }
 
     override fun onDestroy() {
