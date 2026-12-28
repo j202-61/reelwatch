@@ -259,12 +259,13 @@ class _BenchPageState extends State<BenchPage> {
                         : r.containsKey('window')
                             ? 'Pipeline · fenêtre ${r['window']} · ${r['size']} octets'
                             : '${r['size']} octets / message'),
-                    subtitle: Text(
-                      '${r['messages']} messages · '
-                      '${r['bytes']} octets · '
-                      '${r['seconds']} s'
-                      ${r.containsKey('retries') ? ' · ${r['retries']} reprises FULL' : ''},
-                    ),
+                    subtitle: Text([
+                      '${r['messages']} messages',
+                      '${r['bytes']} octets',
+                      '${r['seconds']} s',
+                      if (r.containsKey('retries'))
+                        '${r['retries']} reprises FULL',
+                    ].join(' · ')),
                     trailing: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.end,
