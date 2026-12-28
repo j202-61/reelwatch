@@ -50,6 +50,7 @@ class MainActivity : FlutterActivity() {
             "connect" -> connectOrRequestPermission(result)
             "benchmark" -> runBenchmark(result)
             "benchmarkMtu" -> runMtuBenchmark(result)
+            "benchmarkPipeline" -> runPipelineBenchmark(result)
             "stop" -> {
                 benchmarkJob?.cancel()
                 result.success(null)
@@ -210,6 +211,68 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+
+
+    private fun runPipelineBenchmark(result: MethodChannel.Result) {
+        val activeSession = session
+        if (activeSession == null) {
+            result.error("NOT_CONNECTED", "Connecte d'abord la CMF Watch.", null)
+            return
+        }
+        if (benchmarkJob?.isActive == true) {
+            result.error("BENCHMARK_RUNNING", "Un benchmark est déjà en cours.", null)
+            return
+        }
+
+        emitStatus("Benchmark pipeline FMC en cours…")
+        benchmarkJob = scope.launch {
+            try {
+                val measurements = mutableListOf<Map<String, Any>>()
+                val payload = ByteArray(120) { index -> ((index * 31 + 120) and 0xFF).toByte() }
+                for (window in listOf(1, 2, 4, 8)) {
+                    emitStatus("Pipeline · fenêtre de $window message(s)…")
+                    val metric = withContext(Dispatchers.IO) {
+                        var bytesSent = 0L
+                        var messages = 0
+                        var retries = 0
+                        val start = SystemClock.elapsedRealtimeNanos()
+                        val deadline = start + TEST_DURATION_NS
+                        while (SystemClock.elapsedRealtimeNanos() < deadline) {
+                            val count = minOf(window, 8)
+                            retries += activeSession.sendWindow(payload, count)
+                            bytesSent += 120L * count
+                            messages += count
+                        }
+                        val seconds =
+                            (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000_000.0
+                        mapOf(
+                            "window" to window,
+                            "size" to 120,
+                            "messages" to messages,
+                            "bytes" to bytesSent,
+                            "retries" to retries,
+                            "seconds" to seconds,
+                            "kib_s" to bytesSent / 1024.0 / seconds,
+                            "mbit_s" to bytesSent * 8.0 / 1_000_000.0 / seconds
+                        )
+                    }
+                    measurements += metric
+                }
+                emitStatus("Benchmark pipeline terminé")
+                result.success(measurements)
+            } catch (cancelled: CancellationException) {
+                emitStatus("Benchmark pipeline arrêté")
+                result.error("BENCHMARK_CANCELLED", "Benchmark arrêté.", null)
+                throw cancelled
+            } catch (error: Exception) {
+                val message = error.message ?: error.javaClass.simpleName
+                emitStatus("Benchmark pipeline interrompu : $message")
+                result.error("BENCHMARK_FAILED", message, null)
+            } finally {
+                benchmarkJob = null
+            }
+        }
+    }
 
     private fun runMtuBenchmark(result: MethodChannel.Result) {
         if (benchmarkJob?.isActive == true) {
