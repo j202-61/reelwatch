@@ -31,10 +31,10 @@ APK : `build/app/outputs/flutter-apk/app-debug.apk`.
 
 Le pont Kotlin est branché aux canaux Flutter suivants :
 
-- MethodChannel : `reelwatch/ble` — `connect`, `benchmark`, `stop`.
+- MethodChannel : `reelwatch/ble` — `connect`, `benchmark`, `benchmarkMtu`, `benchmarkPipeline`, `stop`.
 - EventChannel : `reelwatch/ble/events` — états de connexion et de benchmark.
 - BLE GATT + canal FMC K : découverte de la montre, notifications, chiffrement et accusés de réception.
-- Benchmark : messages applicatifs de 20, 64 et 120 octets, cinq secondes par taille.
+- Benchmark classique : messages applicatifs de 20, 64 et 120 octets, cinq secondes par taille.\n- Benchmark MTU : demande 64, 128, 185 et 247 sur des connexions distinctes.\n- Benchmark pipeline : messages de 120 octets par fenêtres de 1, 2, 4 et 8, cinq secondes par fenêtre. Les réponses FMC n'ayant pas d'identifiant de transaction, les écritures restent ordonnées et les réponses sont collectées dans le même ordre. Les réponses FULL/PAUSED sont réessayées individuellement.
 
 Le benchmark mesure le débit utile téléphone → application montre, ACK FMC compris. Il ne mesure pas encore le flux vidéo ni le débit inverse.
 
@@ -44,7 +44,7 @@ Le benchmark mesure le débit utile téléphone → application montre, ACK FMC 
 2. Laisser la montre appairée dans Nothing X.
 3. Installer l'APK compagnon sur le CMF Phone 1.
 4. Ouvrir ReelWatch Companion et autoriser les permissions Bluetooth.
-5. Appuyer sur **Connecter la CMF Watch**, puis lancer **Mesurer le débit BLE**.
+5. Appuyer sur **Connecter la CMF Watch**, puis lancer **Mesurer le débit BLE** ou **Tester le pipeline FMC**.
 
 Le transport est porté depuis l'implémentation FMC communautaire et reste à valider sur le matériel réel. Une connexion réussie et des mesures cohérentes sont donc encore à confirmer.
 
