@@ -18,6 +18,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import tools.fmc.companion.wire.Link
@@ -143,7 +145,8 @@ class BleLink(private val context: Context) : Link {
     private suspend fun stepLocked(op: Op, start: () -> Any?) {
         val current = Step(op)
         step = current
-        if (start() == false) error("Android a refusé l'opération GATT: $op")
+        val accepted = withContext(Dispatchers.Main.immediate) { start() }
+        if (accepted == false) error("Android a refusé l'opération GATT: $op")
         withTimeout(15_000) { current.done.await() }
     }
 
@@ -159,11 +162,11 @@ class BleLink(private val context: Context) : Link {
                 }
             }
         }
-        scanner.startScan(callback)
+        withContext(Dispatchers.Main.immediate) { scanner.startScan(callback) }
         return try {
             withTimeoutOrNull(10_000) { found.await() }
         } finally {
-            scanner.stopScan(callback)
+            withContext(Dispatchers.Main.immediate) { scanner.stopScan(callback) }
         }
     }
 
