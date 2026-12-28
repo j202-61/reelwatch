@@ -3,6 +3,8 @@ package tools.fmc.companion.wire
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.channels.Channel as Queue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 object Uuid {
@@ -54,6 +56,9 @@ class KSession private constructor(
     private val frames = Queue<Pair<Int, ByteArray>>(Queue.UNLIMITED)
     private val events = Queue<ByteArray>(Queue.UNLIMITED)
     private val parser = FrameParser()
+    // FMC replies have no transaction ID. Keep all request/reply traffic serialized
+    // at the session level, while allowing a bounded batch of MSG writes.
+    private val requestMutex = Mutex()
 
     companion object {
         suspend fun open(link: Link): Pair<KSession, String> {
@@ -69,7 +74,7 @@ class KSession private constructor(
             var secret: String? = null
             repeat(3) {
                 if (secret == null) {
-                    link.write(Uuid.SHELL_WRITE, "AT GETSECRET\r\n".toByteArray())
+                    link.write(Uuid.SHELL_WRITE, "AT GETSECRET\\r\\n".toByteArray())
                     var reply = ""
                     while (listOf("OK", "ERROR", "FAIL").none { reply.contains(it) }) {
                         val part = shell.next(6000) ?: break
@@ -101,14 +106,7 @@ class KSession private constructor(
         }
     }
 
-    private suspend fun request(
-        command: Int,
-        payload: ByteArray,
-        timeoutMs: Long = 6000
-    ): ByteArray {
-        frames.drain()
-        link.write(Uuid.CMD_WRITE, frame(command, payload, key))
-        val deadline = System.currentTimeMillis() + timeoutMs
+    private suspend fun nextReply(command: Int, deadline: Long): ByteArray {
         while (true) {
             val remaining = deadline - System.currentTimeMillis()
             val (receivedCommand, body) = (if (remaining > 0) frames.next(remaining) else null)
@@ -119,16 +117,25 @@ class KSession private constructor(
         }
     }
 
-    suspend fun ping(): Pair<Int, Int> {
+    private suspend fun request(
+        command: Int,
+        payload: ByteArray,
+        timeoutMs: Long = 6000
+    ): ByteArray {
+        frames.drain()
+        link.write(Uuid.CMD_WRITE, frame(command, payload, key))
+        return nextReply(command, System.currentTimeMillis() + timeoutMs)
+    }
+
+    suspend fun ping(): Pair<Int, Int> = requestMutex.withLock {
         val response = request(Cmd.PING, bytes(0))
         if (response.size != 3 || response.u8(0) != Status.OK.code) {
             throw WireError.Refused(response.firstOrNull()?.toInt()?.and(0xFF) ?: 0xFF)
         }
-        return response.u8(1) to response.u8(2)
+        response.u8(1) to response.u8(2)
     }
 
-    override suspend fun send(data: ByteArray) {
-        require(data.size <= 128) { "FMC app message limit is 128 bytes" }
+    private suspend fun sendOneLocked(data: ByteArray) {
         val deadline = System.currentTimeMillis() + 10_000
         var delayMs = 20L
         while (true) {
@@ -146,6 +153,45 @@ class KSession private constructor(
                 }
                 else -> throw WireError.Refused(status)
             }
+        }
+    }
+
+    override suspend fun send(data: ByteArray) {
+        require(data.size <= 128) { "FMC app message limit is 128 bytes" }
+        requestMutex.withLock { sendOneLocked(data) }
+    }
+
+    /**
+     * Send a bounded window of identical FMC app messages before collecting
+     * their ordered replies. Returns how many FULL/PAUSED messages needed retry.
+     * FMC has no request IDs, so the batch is strictly sequential on the wire
+     * and replies are consumed in their protocol order.
+     */
+    suspend fun sendWindow(data: ByteArray, count: Int): Int {
+        require(data.size <= 128) { "FMC app message limit is 128 bytes" }
+        require(count in 1..8) { "window size must be between 1 and 8" }
+        return requestMutex.withLock {
+            frames.drain()
+            repeat(count) {
+                link.write(Uuid.CMD_WRITE, frame(Cmd.MSG, bytes(0xFF) + data, key))
+            }
+
+            val deadline = System.currentTimeMillis() + 10_000
+            var retries = 0
+            repeat(count) {
+                val response = nextReply(Cmd.MSG, deadline)
+                val status = if (response.isEmpty()) 0xFF else response.u8(0)
+                when (status) {
+                    Status.OK.code -> Unit
+                    Status.NO_APP.code -> throw WireError.NoApp
+                    Status.FULL.code, Status.PAUSED.code -> {
+                        retries++
+                        sendOneLocked(data)
+                    }
+                    else -> throw WireError.Refused(status)
+                }
+            }
+            retries
         }
     }
 
