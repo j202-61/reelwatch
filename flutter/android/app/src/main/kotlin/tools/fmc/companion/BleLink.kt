@@ -39,7 +39,7 @@ class BleLink(private val context: Context) : Link {
     var watchName: String? = null
         private set
 
-    suspend fun connect(scan: Boolean = true) {
+    suspend fun connect(scan: Boolean = true, requestedMtu: Int = 247) {
         val adapter = manager?.adapter ?: error("Bluetooth indisponible")
         check(adapter.isEnabled) { "Bluetooth désactivé" }
         fun isWatch(device: BluetoothDevice) =
@@ -58,7 +58,8 @@ class BleLink(private val context: Context) : Link {
             gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
         }
         val connection = gatt ?: error("Connexion GATT impossible")
-        gattStep(Op.MTU) { connection.requestMtu(247) }
+        require(requestedMtu in 23..517) { "MTU demandé invalide" }
+        gattStep(Op.MTU) { connection.requestMtu(requestedMtu) }
         gattStep(Op.SERVICES) { connection.discoverServices() }
 
         val required = listOf(Uuid.CMD_WRITE, Uuid.CMD_NOTIFY, Uuid.SHELL_WRITE, Uuid.SHELL_NOTIFY)
