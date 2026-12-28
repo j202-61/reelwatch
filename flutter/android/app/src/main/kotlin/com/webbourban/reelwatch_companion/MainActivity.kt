@@ -229,7 +229,9 @@ class MainActivity : FlutterActivity() {
             try {
                 // Chaque valeur est testée sur une nouvelle connexion GATT.
                 for (requested in listOf(64, 128, 185, 247)) {
-                    bleLink?.disconnect()
+                    lastWorkingLink?.disconnect()
+                    lastWorkingLink = null
+                    lastWorkingSession = null
                     bleLink = null
                     session = null
                     val candidate = BleLink(applicationContext)
