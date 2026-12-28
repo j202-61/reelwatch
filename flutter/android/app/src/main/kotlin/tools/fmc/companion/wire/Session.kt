@@ -74,7 +74,7 @@ class KSession private constructor(
             var secret: String? = null
             repeat(3) {
                 if (secret == null) {
-                    link.write(Uuid.SHELL_WRITE, "AT GETSECRET\\r\\n".toByteArray())
+                    link.write(Uuid.SHELL_WRITE, "AT GETSECRET\r\n".toByteArray())
                     var reply = ""
                     while (listOf("OK", "ERROR", "FAIL").none { reply.contains(it) }) {
                         val part = shell.next(6000) ?: break
