@@ -123,10 +123,12 @@ class MainActivity : FlutterActivity() {
         scope.launch {
             var candidate: BleLink? = null
             try {
+                emitStatus("Recherche de la montre et connexion GATT…")
                 val opened = withContext(Dispatchers.IO) {
                     candidate = BleLink(applicationContext)
                     candidate!!.connect(scan = true)
                     try {
+                        emitStatus("GATT prêt · MTU ${candidate!!.negotiatedMtu} · ouverture du shell FMC…")
                         KSession.open(candidate!!)
                     } catch (error: Exception) {
                         candidate?.disconnect()
@@ -135,6 +137,7 @@ class MainActivity : FlutterActivity() {
                 }
                 bleLink = candidate
                 session = opened.first
+                emitStatus("Shell FMC OK · canal applicatif ouvert")
                 val deviceName = candidate?.watchName ?: "CMF Watch"
                 emitStatus("Canal FMC K connecté · $deviceName")
                 result.success(mapOf(
@@ -144,7 +147,7 @@ class MainActivity : FlutterActivity() {
             } catch (error: Exception) {
                 candidate?.disconnect()
                 val message = error.message ?: error.javaClass.simpleName
-                emitStatus("Échec de connexion : $message")
+                emitStatus("ERREUR ${error.javaClass.simpleName} : $message")
                 result.error("BLE_CONNECT_FAILED", message, null)
             }
         }
